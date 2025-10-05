@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simple WebSocket Demo</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; }
+    .row { display: flex; gap: 8px; margin-block: 8px; }
+    #log { height: 300px; border: 1px solid #ccc; padding: 8px; overflow: auto; white-space: pre-wrap; }
+    input[type="text"] { flex: 1; padding: 8px; }
+    button { padding: 8px 12px; }
+    #status { font-size: 0.9em; color: #555; }
+  </style>
+</head>
+<body>
+  <h1>Simple WebSocket Demo</h1>
+  <div id="status">未接続</div>
+
+  <div class="row">
+    <input id="wsUrl" type="text" value="ws://localhost:8765" />
+    <button id="connectBtn">接続</button>
+    <button id="disconnectBtn" disabled>切断</button>
+    <button id="clearBtn">ログ消去</button>
+  </div>
+
+  <div id="log" aria-live="polite"></div>
+
+  <div class="row">
+    <input id="msg" type="text" placeholder="メッセージを入力" />
+    <button id="sendBtn" disabled>送信</button>
+  </div>
+
+  <script>
+    const statusEl = document.getElementById('status');
+    const logEl = document.getElementById('log');
+    const urlEl = document.getElementById('wsUrl');
+    const connectBtn = document.getElementById('connectBtn');
+    const disconnectBtn = document.getElementById('disconnectBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const msgEl = document.getElementById('msg');
+    const sendBtn = document.getElementById('sendBtn');
+
+    let ws = null;
+
+    function log(line) {
+      const time = new Date().toLocaleTimeString();
+      logEl.textContent += `[${time}] ${line}\n`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function setConnected(connected) {
+      statusEl.textContent = connected ? '接続中' : '未接続';
+      connectBtn.disabled = connected;
+      disconnectBtn.disabled = !connected;
+      sendBtn.disabled = !connected;
+      urlEl.disabled = connected;
+    }
+
+    function readyStateName(v) {
+      return ['CONNECTING','OPEN','CLOSING','CLOSED'][v] ?? String(v);
+    }
+
+    connectBtn.addEventListener('click', () => {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.close(1000, 'reconnect');
+      const url = urlEl.value.trim();
+      if (!url) return log('URLが空です');
+
+      if (location.protocol === 'https:' && url.startsWith('ws://')) {
+        log('httpsページ上では ws:// はブロックされます（混在コンテンツ）。wss:// を使ってください。');
+      }
+
+      try {
+        ws = new WebSocket(url);
+      } catch (e) {
+        return log('WebSocket 作成エラー: ' + e.message);
+      }
+
+      ws.addEventListener('open', () => {
+        setConnected(true);
+        log('connected');
+      });
+
+      ws.addEventListener('message', (ev) => {
+        log(ev.data);
+      });
+
+      ws.addEventListener('close', (ev) => {
+        setConnected(false);
+        log(`closed (code=${ev.code}, clean=${ev.wasClean})`);
+        ws = null;
+      });
+
+      ws.addEventListener('error', (ev) => {
+        log('error（詳細はコンソール参照）');
+        console.error(ev);
+      });
+    });
+
+    sendBtn.addEventListener('click', () => {
+      if (!ws) { log('送信失敗: ws = null'); return; }
+      const rs = readyStateName(ws.readyState);
+      const text = msgEl.value;
+      if (!text) { log('空メッセージは送信しません'); return; }
+      if (ws.readyState !== WebSocket.OPEN) {
+        log(`送信失敗: readyState=${rs}`);
+        return;
+      }
+      try {
+        ws.send(text);
+        log(`sent → ${text}`);
+      } catch (e) {
+        log('送信例外: ' + e.message);
+      }
+      msgEl.value = '';
+      msgEl.focus();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !sendBtn.disabled) sendBtn.click();
+    });
+
+    disconnectBtn.addEventListener('click', () => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.close(1000, 'client disconnect');
+      }
+    });
+
+    clearBtn.addEventListener('click', () => { logEl.textContent = ''; });
+  </script>
+</body>
+</html>
